@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mensaje con Fuegos Artificiales</title>
+    <!-- Carga de Tailwind CSS para estilos rápidos -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Estilos personalizados para asegurar que el canvas cubra toda la pantalla */
+        body {
+            margin: 0;
+            overflow: hidden; /* Evita barras de desplazamiento */
+            background-color: #000000; /* Fondo oscuro para que se vean los fuegos artificiales */
+            font-family: 'Inter', sans-serif;
+            cursor: pointer;
+        }
+
+        #fireworks-canvas {
+            display: block;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 10; /* Detrás del texto */
+        }
+
+        #message-container {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            z-index: 20; /* Delante del canvas */
+            text-align: center;
+        }
+
+        .text-glow {
+            /* Un pequeño resplandor para que el texto resalte */
+            text-shadow: 0 0 10px rgba(255, 255, 255, 0.8),
+                         0 0 20px rgba(255, 255, 255, 0.6);
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Canvas para dibujar los fuegos artificiales -->
+    <canvas id="fireworks-canvas"></canvas>
+
+    <!-- Contenedor del mensaje principal -->
+    <div id="message-container">
+        <h1 class="text-glow text-white text-5xl sm:text-7xl md:text-8xl lg:text-9xl font-extrabold p-4">
+            El Rafa es un un babau
+        </h1>
+        <p class="text-white text-opacity-70 mt-4 text-sm sm:text-base">¡Haz click en cualquier parte para lanzar fuegos artificiales!</p>
+    </div>
+
+    <script>
+        // === Configuración de Firebase (No es necesaria para esta aplicación, pero se incluye la inicialización para el entorno) ===
+        // const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        // const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : null;
+        // console.log("App ID:", appId);
+        // console.log("Firebase Config Loaded:", !!firebaseConfig);
+        // === Fin de Configuración de Firebase ===
+
+
+        const canvas = document.getElementById('fireworks-canvas');
+        const ctx = canvas.getContext('2d');
+
+        let fireworks = []; // Array para almacenar todos los fuegos artificiales activos
+        let particles = []; // Array para almacenar las partículas (chispas) de las explosiones
+
+        // Función para obtener un número aleatorio en un rango
+        const randomRange = (min, max) => Math.random() * (max - min) + min;
+
+        // Función para obtener un color aleatorio vibrante
+        const randomColor = () => {
+            const hue = randomRange(0, 360);
+            return `hsl(${hue}, 100%, 60%)`;
+        };
+
+        // Redimensionar el canvas para que se ajuste a la ventana
+        const resizeCanvas = () => {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        };
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        // Clase para las partículas individuales después de la explosión
+        class Particle {
+            constructor(x, y, color) {
+                this.x = x;
+                this.y = y;
+                this.color = color;
+                this.life = 1; // Vida de la partícula (se desvanece a 0)
+
+                // Velocidad aleatoria en la explosión
+                const angle = randomRange(0, Math.PI * 2);
+                const speed = randomRange(1, 10);
+                this.vx = Math.cos(angle) * speed;
+                this.vy = Math.sin(angle) * speed;
+
+                this.gravity = 0.1; // Simulación de gravedad
+                this.friction = 0.99; // Fricción o resistencia del aire
+            }
+
+            update() {
+                // Aplicar fricción y gravedad
+                this.vx *= this.friction;
+                this.vy *= this.friction;
+                this.vy += this.gravity;
+
+                // Actualizar posición
+                this.x += this.vx;
+                this.y += this.vy;
+
+                // Reducir la vida (desvanecimiento)
+                this.life -= 0.015;
+            }
+
+            draw() {
+                ctx.save();
+                ctx.globalAlpha = this.life; // Usar la vida para el efecto de desvanecimiento
+                ctx.fillStyle = this.color;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, 2, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            }
+        }
+
+        // Clase para el cohete de fuego artificial (antes de la explosión)
+        class Firework {
+            constructor(startX, startY, endX, endY) {
+                this.x = startX;
+                this.y = startY;
+                this.targetX = endX;
+                this.targetY = endY;
+                this.color = randomColor();
+                this.speed = 0.02; // Tasa de movimiento hacia el objetivo
+                this.distanceToTarget = Math.sqrt(Math.pow(endX - startX, 2) + Math.pow(endY - startY, 2));
+                this.distanceTraveled = 0;
+            }
+
+            update() {
+                this.distanceTraveled += this.speed * this.distanceToTarget;
+
+                // Calcular la nueva posición interpolada
+                const ratio = this.distanceTraveled / this.distanceToTarget;
+                this.x = (1 - ratio) * this.x + ratio * this.targetX;
+                this.y = (1 - ratio) * this.y + ratio * this.targetY;
+
+                // Si ha alcanzado o superado el objetivo, explotar
+                if (this.distanceTraveled >= this.distanceToTarget) {
+                    this.explode();
+                    return true; // Indica que debe ser eliminado
+                }
+                return false;
+            }
+
+            draw() {
+                // Dibujar la "mecha" del cohete
+                ctx.fillStyle = 'white';
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, 1.5, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            explode() {
+                const count = randomRange(50, 100); // Generar muchas partículas
+                for (let i = 0; i < count; i++) {
+                    particles.push(new Particle(this.x, this.y, this.color));
+                }
+            }
+        }
+
+        // Función principal para lanzar un nuevo fuego artificial
+        const launchFirework = (targetX, targetY) => {
+            const startX = randomRange(0, canvas.width);
+            // Iniciar en la parte inferior de la pantalla
+            const startY = canvas.height;
+            fireworks.push(new Firework(startX, startY, targetX, targetY));
+        };
+
+        // Función para lanzar fuegos artificiales automáticamente
+        const autoLaunch = () => {
+            // Un punto de objetivo aleatorio en la mitad superior de la pantalla
+            const targetX = randomRange(canvas.width * 0.2, canvas.width * 0.8);
+            const targetY = randomRange(canvas.height * 0.1, canvas.height * 0.5);
+            launchFirework(targetX, targetY);
+        };
+
+        // Lanzar automáticamente al cargar
+        let autoLaunchInterval = setInterval(autoLaunch, 1500);
+
+
+        // Escuchar clics para lanzar fuegos artificiales donde el usuario haga clic
+        canvas.addEventListener('click', (e) => {
+            clearInterval(autoLaunchInterval); // Detener el lanzamiento automático temporalmente
+            autoLaunchInterval = setInterval(autoLaunch, 2000); // Reiniciar el intervalo
+            launchFirework(e.clientX, e.clientY);
+        });
+
+        // Bucle de animación
+        const animate = () => {
+            requestAnimationFrame(animate);
+
+            // Crear un efecto de estela al dibujar un rectángulo semi-transparente
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.1)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // 1. Actualizar y dibujar fuegos artificiales
+            for (let i = fireworks.length - 1; i >= 0; i--) {
+                const firework = fireworks[i];
+                const exploded = firework.update();
+                if (!exploded) {
+                    firework.draw();
+                } else {
+                    fireworks.splice(i, 1); // Eliminar si explotó
+                }
+            }
+
+            // 2. Actualizar y dibujar partículas
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const particle = particles[i];
+                particle.update();
+                particle.draw();
+                if (particle.life <= 0) {
+                    particles.splice(i, 1); // Eliminar si su vida terminó
+                }
+            }
+        };
+
+        // Iniciar el bucle de animación al cargar la página
+        window.onload = function() {
+            animate();
+        };
+
+    </script>
+</body>
+</html>
